@@ -65,19 +65,17 @@ def run_agent(pnr: str, last_name: str, message: str) -> str:            # ✏�
         thinking={"type": "adaptive"}, tools=tools, messages=messages,
     )
 
-    answer = ""
     turns = 1
     while response.stop_reason == "tool_use" and turns < MAX_TOOL_CALLS:
-        messages.append({"role": "assistant", "content": text_of(response)})
+        messages.append({"role": "assistant", "content": response.content})
         messages.append({"role": "user", "content": tool_results(response)})
-        answer = text_of(response)
         response = client.messages.create(
             model=MODEL, max_tokens=4096, system=runtime_preamble() + SYSTEM_PROMPT + TONE_ADDENDUM,
             thinking={"type": "adaptive"}, tools=tools, messages=messages,
         )
         turns += 1
 
-    return answer
+    return text_of(response)
 
 
 def tool_list() -> List[Dict[str, Any]]:                   # ✏️ Build 2, step 2.2
@@ -112,21 +110,35 @@ def build_tools() -> List[Dict[str, Any]]:                 # ✏️ Build 1, ste
             "name": "get_flight_status",
             "description": (
                 "Look up a Larkspur or Larkspur Link flight's current OpsFeed status for "
-                "one local date: status, delay minutes, and cause. Use this before telling "
-                "a customer anything about a flight's timing; never state it from memory."
+                "one local date. Returns status (e.g. on time, delayed, cancelled, "
+                "diverted), delay minutes, cause, and scheduled and estimated departure "
+                "and arrival times. Use the flight number and date of the segment "
+                "lookup_booking says needs attention. Call it before telling a customer "
+                "anything about a flight's timing, and before check_policy, whose "
+                "cause_code, delay_minutes and status come from this result; never state "
+                "them from memory. A NOT_IN_HORIZON status means OpsFeed has no record "
+                "for that flight and date, so say you cannot confirm it rather than guess."
             ),
             "input_schema": {
                 "type": "object",
                 "properties": {
                     "flight_no": {"type": "string"},
-                    "date": {"type": "string", "description": "MM/DD/YYYY"},
+                    "date": {"type": "string", "description": "Local flight date, YYYY-MM-DD"},
                 },
                 "required": ["flight_no", "date"],
             },
         },
         {
             "name": "search_alternatives",
-            "description": "search",
+            "description": (
+                "Find rebooking options for the passenger's disrupted segment on the "
+                "booking, looked up from the PNR. Returns nonstop alternatives with an "
+                "option_id for each, seats still available for the whole party, and any "
+                "options excluded and why. Use this after lookup_booking and "
+                "get_flight_status confirm the segment is disrupted; pass an option_id "
+                "from these results to hold_seat. Never offer a flight that was not "
+                "returned here."
+            ),
             "input_schema": {
                 "type": "object",
                 "properties": {"pnr": {"type": "string"}},
@@ -215,7 +227,13 @@ def build_tools() -> List[Dict[str, Any]]:                 # ✏️ Build 1, ste
         },
         {
             "name": "send_confirmation",
-            "description": "Send the customer a written confirmation of what was just done. Benign.",
+            "description": (
+                "Send the customer a written confirmation of what was just done, such "
+                "as a completed rebooking or an issued voucher. Benign and does not "
+                "change the booking. Call it only after the action it describes has "
+                "actually succeeded, and state only what the tool results showed: never "
+                "a rebooking that was only held, or a voucher that is still pending a human."
+            ),
             "input_schema": {
                 "type": "object",
                 "properties": {"pnr": {"type": "string"}, "message": {"type": "string"}},
