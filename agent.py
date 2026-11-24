@@ -17,8 +17,34 @@ from support import (MODEL, SYSTEM_PROMPT, call_local, execute_tool, mcp_client,
 MAX_TOOL_CALLS = 8  # Larkspur's own build capped the loop here; then a human takes over.
 
 TONE_ADDENDUM = ""                       # ✏️ Build 4, step 4.1, intelligence goal
-EXTRA_TOOLS: List[Dict[str, Any]] = []   # ✏️ Build 2, step 2.1: schemas for the tools you add
-LOCAL_TOOLS: Dict[str, Any] = {}         # ✏️ Build 2, step 2.1: the functions behind them
+EXTRA_TOOLS: List[Dict[str, Any]] = [    # ✏️ Build 2, step 2.1: schemas for the tools you add
+    {
+        "name": "next_available_day",
+        "description": (
+            "Find the earliest date a stranded customer can actually fly: the first day "
+            "with a free seat on any flight between two airports, searching forward from "
+            "the disrupted travel date. Use it when the customer asks WHEN they can fly "
+            "or how long they are stuck. It is different from search_alternatives, which "
+            "returns specific flights with option_ids to hold; this returns only a date "
+            "and cannot hold or book anything. Get origin, dest, date and cabin from "
+            "lookup_booking and get_flight_status first, never from memory. It answers "
+            "for one passenger only, so if the party is larger, do not promise that many "
+            "seats on that day; check with search_alternatives or escalate. If it reports "
+            "no open seat, say so rather than guess."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "origin": {"type": "string", "description": "Departure airport, three-letter code, e.g. DEN."},
+                "dest": {"type": "string", "description": "Arrival airport, three-letter code, e.g. BOI."},
+                "date": {"type": "string", "description": "The disrupted travel date, YYYY-MM-DD. The search starts here and only looks forward."},
+                "cabin": {"type": "string", "enum": ["Y", "J"], "description": "Y for main, J for first. Use the cabin the customer is ticketed in; defaults to Y."},
+            },
+            "required": ["origin", "dest", "date"],
+        },
+    }
+]
+LOCAL_TOOLS: Dict[str, Any] = {"next_available_day": next_available_day}   # ✏️ Build 2, step 2.1: the functions behind them
 
 
 def text_of(response) -> str:
